@@ -15,6 +15,11 @@ const VALID_CATEGORIES = [
   "autres",
 ];
 
+// Limite de sécurité sur la taille de la photo (en base64). Le frontend
+// redimensionne déjà l'image avant envoi, donc on ne devrait presque
+// jamais toucher cette limite.
+const MAX_PHOTO_LENGTH = 4 * 1024 * 1024; // ~4 Mo de texte base64
+
 // GET /api/listings?category=parfums&q=montre
 router.get("/", (req, res) => {
   const { category, q } = req.query;
@@ -44,7 +49,7 @@ router.get("/", (req, res) => {
 
 // POST /api/listings (auth requise)
 router.post("/", requireAuth, (req, res) => {
-  const { title, price, category, description, color } = req.body;
+  const { title, price, category, description, color, photo } = req.body;
 
   if (!title || !price || !category) {
     return res.status(400).json({ error: "Titre, prix et catégorie requis." });
@@ -52,13 +57,28 @@ router.post("/", requireAuth, (req, res) => {
   if (!VALID_CATEGORIES.includes(category)) {
     return res.status(400).json({ error: "Catégorie invalide." });
   }
+  if (photo && (typeof photo !== "string" || photo.length > MAX_PHOTO_LENGTH)) {
+    return res.status(400).json({ error: "Photo trop volumineuse." });
+  }
+  if (photo && !photo.startsWith("data:image/")) {
+    return res.status(400).json({ error: "Format de photo invalide." });
+  }
 
   const result = db
     .prepare(
-      `INSERT INTO listings (title, price, category, description, color, seller_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO listings (title, price, category, description, color, photo, seller_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
     )
-    .run(title, Number(price), category, description || "", color || "#8C3D4E", req.user.id, Date.now());
+    .run(
+      title,
+      Number(price),
+      category,
+      description || "",
+      color || "#8C3D4E",
+      photo || null,
+      req.user.id,
+      Date.now()
+    );
 
   const listing = db
     .prepare(

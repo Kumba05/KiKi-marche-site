@@ -11,6 +11,8 @@ const CATEGORIES = [
 ];
 
 const COLORS = ["#8C3D4E", "#C9982E", "#5C6E5A", "#3D4E8C"];
+const MAX_PHOTO_DIMENSION = 900; // px, après redimensionnement
+const PHOTO_JPEG_QUALITY = 0.72;
 
 let state = {
   listings: [],
@@ -42,6 +44,37 @@ async function api(path, options = {}) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || "Une erreur est survenue.");
   return data;
+}
+
+// Lit un fichier image choisi par l'utilisateur, le redimensionne sur un
+// <canvas> (pour limiter le poids envoyé au serveur) et renvoie une
+// chaîne base64 (data URL) prête à être stockée.
+function resizeImageFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Lecture du fichier impossible."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Image invalide."));
+      img.onload = () => {
+        let { width, height } = img;
+        if (width > height && width > MAX_PHOTO_DIMENSION) {
+          height = Math.round((height * MAX_PHOTO_DIMENSION) / width);
+          width = MAX_PHOTO_DIMENSION;
+        } else if (height > MAX_PHOTO_DIMENSION) {
+          width = Math.round((width * MAX_PHOTO_DIMENSION) / height);
+          height = MAX_PHOTO_DIMENSION;
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        canvas.getContext("2d").drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL("image/jpeg", PHOTO_JPEG_QUALITY));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 function renderCategories() {
@@ -85,11 +118,21 @@ function renderAccountArea() {
   }
 }
 
+function visualHTML(listing) {
+  if (listing.photo) {
+    return `<img src="${listing.photo}" alt="${escapeHTML(listing.title)}" />`;
+  }
+  return `<div class="dot" style="background:${listing.color}"></div>`;
+}
+
 function cardHTML(listing) {
+  const bg = listing.photo
+    ? "#eee"
+    : `linear-gradient(135deg, ${listing.color}22, ${listing.color}55)`;
   return `
     <button class="card" data-id="${listing.id}">
-      <div class="card-visual" style="background: linear-gradient(135deg, ${listing.color}22, ${listing.color}55)">
-        <div class="dot" style="background:${listing.color}"></div>
+      <div class="card-visual" style="background: ${bg}">
+        ${visualHTML(listing)}
         <div class="seal" style="background: radial-gradient(circle at 35% 30%, #C9982E, #8a6a1f)">
           <span class="amount">${fcfa(listing.price).replace(" FCFA", "")}</span>
           <span class="fcfa">FCFA</span>
@@ -155,12 +198,15 @@ function openDetail(id) {
   const waLink = `https://wa.me/${listing.seller_whatsapp}?text=${encodeURIComponent(
     `Bonjour, votre annonce "${listing.title}" sur Kiki Marché m'intéresse.`
   )}`;
+  const bg = listing.photo
+    ? "#eee"
+    : `linear-gradient(135deg, ${listing.color}33, ${listing.color}66)`;
 
   modalRoot.innerHTML = `
     <div class="overlay" id="overlay">
       <div class="sheet" onclick="event.stopPropagation()">
-        <div class="sheet-visual" style="background: linear-gradient(135deg, ${listing.color}33, ${listing.color}66)">
-          <div class="dot" style="background:${listing.color}"></div>
+        <div class="sheet-visual" style="background: ${bg}">
+          ${visualHTML(listing)}
           <div class="seal" style="background: radial-gradient(circle at 35% 30%, #C9982E, #8a6a1f)">
             <span class="amount">${fcfa(listing.price).replace(" FCFA", "")}</span>
             <span class="fcfa">FCFA</span>
@@ -209,6 +255,7 @@ function openNewListingModal() {
   }
 
   let selectedColor = COLORS[0];
+  let photoDataUrl = null;
 
   modalRoot.innerHTML = `
     <div class="overlay" id="overlay">
@@ -239,7 +286,17 @@ function openNewListingModal() {
           <label>Description</label>
           <textarea id="f-description" rows="3" placeholder="État, détails, raison de la vente..."></textarea>
 
-          <label>Couleur du visuel</label>
+          <label>Photo de l'article</label>
+          <div class="photo-upload">
+            <div class="photo-upload-zone">
+              <img class="photo-preview" id="photo-preview" alt="Aperçu" />
+              <span class="photo-upload-text" id="photo-upload-text">Prends une photo ou choisis-en une sur ton appareil (facultatif)</span>
+              <button type="button" class="photo-remove" id="photo-remove">Retirer</button>
+            </div>
+            <input type="file" id="f-photo" accept="image/*" capture="environment" style="margin-top:8px;" />
+          </div>
+
+          <label>Couleur du visuel (si pas de photo)</label>
           <div class="color-swatches" id="color-swatches">
             ${COLORS.map(
               (c, i) => `<button type="button" class="swatch${i === 0 ? " selected" : ""}" data-color="${c}" style="background:${c}"></button>`
@@ -247,7 +304,7 @@ function openNewListingModal() {
           </div>
 
           <p class="error-text" id="form-error" hidden></p>
-          <button type="submit" class="btn-block btn-dark">Publier l'annonce</button>
+          <button type="submit" class="btn-block btn-dark" id="submit-listing">Publier l'annonce</button>
         </div>
       </form>
     </div>
@@ -264,6 +321,35 @@ function openNewListingModal() {
     };
   });
 
+  const photoInput = el("f-photo");
+  const photoPreview = el("photo-preview");
+  const photoText = el("photo-upload-text");
+  const photoRemoveBtn = el("photo-remove");
+
+  photoInput.onchange = async () => {
+    const file = photoInput.files[0];
+    if (!file) return;
+    photoText.textContent = "Traitement de la photo...";
+    try {
+      photoDataUrl = await resizeImageFile(file);
+      photoPreview.src = photoDataUrl;
+      photoPreview.classList.add("visible");
+      photoRemoveBtn.classList.add("visible");
+      photoText.textContent = "Photo ajoutée ✓";
+    } catch (err) {
+      photoText.textContent = "Impossible de lire cette image, réessaie.";
+      photoDataUrl = null;
+    }
+  };
+
+  photoRemoveBtn.onclick = () => {
+    photoDataUrl = null;
+    photoInput.value = "";
+    photoPreview.classList.remove("visible");
+    photoRemoveBtn.classList.remove("visible");
+    photoText.textContent = "Prends une photo ou choisis-en une sur ton appareil (facultatif)";
+  };
+
   el("listing-form").onsubmit = async (e) => {
     e.preventDefault();
     const title = el("f-title").value.trim();
@@ -271,6 +357,7 @@ function openNewListingModal() {
     const category = el("f-category").value;
     const description = el("f-description").value.trim();
     const errorEl = el("form-error");
+    const submitBtn = el("submit-listing");
 
     if (!title || !price) {
       errorEl.textContent = "Merci de remplir le titre et le prix.";
@@ -278,16 +365,28 @@ function openNewListingModal() {
       return;
     }
 
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Publication...";
+
     try {
       await api("/listings", {
         method: "POST",
-        body: JSON.stringify({ title, price, category, description, color: selectedColor }),
+        body: JSON.stringify({
+          title,
+          price,
+          category,
+          description,
+          color: selectedColor,
+          photo: photoDataUrl,
+        }),
       });
       closeModal();
       loadListings();
     } catch (err) {
       errorEl.textContent = err.message;
       errorEl.hidden = false;
+      submitBtn.disabled = false;
+      submitBtn.textContent = "Publier l'annonce";
     }
   };
 }
