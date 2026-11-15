@@ -33,10 +33,11 @@ Le site est disponible sur `http://localhost:3000`.
    - **Start Command** : `npm start`
    - **Instance Type** : Free
 5. Dans **Environment**, ajoute la variable `JWT_SECRET` avec une longue phrase secrète aléatoire.
-6. **Pour ne pas perdre les données à chaque redéploiement** :
+6. **Pour ne pas perdre les données à chaque redéploiement** (nécessite un plan payant — le plan Free ne supporte pas les disques persistants) :
    - Onglet **Disks** → **Add Disk** → mount path `/data`.
    - Ajoute la variable d'environnement `DB_PATH=/data/kiki.db`.
    - `db.js` utilise déjà cette variable automatiquement — rien d'autre à modifier.
+   - Sur le plan Free, les annonces et comptes repartent à zéro à chaque redéploiement : c'est normal pour tester, mais pas adapté à une utilisation réelle sur la durée.
 7. Clique **Create Web Service**. Au bout de quelques minutes, le site est en ligne sur une adresse `.onrender.com`.
 
 Alternative équivalente : **Railway.app** (même principe, avec un "Volume" à attacher et la même variable `DB_PATH`).
@@ -49,9 +50,12 @@ Alternative équivalente : **Railway.app** (même principe, avec un "Volume" à 
 | `JWT_SECRET` | Clé secrète pour signer les sessions — obligatoire en production |
 | `DB_PATH` | Chemin du fichier de base de données — à définir en production si tu utilises un disque persistant (ex: `/data/kiki.db`) |
 
+## Photos des annonces
+
+Au dépôt d'une annonce, le vendeur peut prendre une photo (ou en choisir une sur son appareil). Elle est redimensionnée et compressée directement dans le navigateur avant l'envoi, puis stockée dans la base de données en base64 — pas de service de stockage externe à configurer. Si aucune photo n'est ajoutée, l'annonce garde la pastille de couleur comme avant.
+
 ## Évolutions possibles
 
-- Upload de vraies photos (actuellement : couleur de visuel à la place d'une image)
 - Réinitialisation de mot de passe
 - Passage à PostgreSQL si le trafic grandit (Render/Railway proposent une base gratuite à part)
 - Panel de modération des annonces

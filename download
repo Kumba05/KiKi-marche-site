@@ -1,0 +1,5 @@
+node_modules/
+kiki.db
+kiki.db-shm
+kiki.db-wal
+.env
