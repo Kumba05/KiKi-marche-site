@@ -1,6 +1,8 @@
 const express = require("express");
 const db = require("../db");
 const { requireAuth } = require("./auth");
+const fs = require("fs");
+const path = require("path");
 
 const router = express.Router();
 
@@ -44,7 +46,7 @@ router.get("/", (req, res) => {
 
 // POST /api/listings (auth requise)
 router.post("/", requireAuth, (req, res) => {
-  const { title, price, category, description, color } = req.body;
+  const { title, price, category, description, color, photo, photos } = req.body;
 
   if (!title || !price || !category) {
     return res.status(400).json({ error: "Titre, prix et catégorie requis." });
@@ -53,12 +55,30 @@ router.post("/", requireAuth, (req, res) => {
     return res.status(400).json({ error: "Catégorie invalide." });
   }
 
+  const submittedPhotos = Array.isArray(photos) ? photos : (photo ? [photo] : []);
+  if (submittedPhotos.length > 5) return res.status(400).json({ error: "Maximum 5 photos par annonce." });
+  const photoPaths = [];
+  for (const imageData of submittedPhotos) {
+    if (!imageData) continue;
+    const match = /^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(imageData);
+    if (!match) return res.status(400).json({ error: "Format photo non accepté." });
+    const ext = match[1] === "jpeg" ? "jpg" : match[1];
+    const buffer = Buffer.from(match[2], "base64");
+    if (buffer.length > 2 * 1024 * 1024) return res.status(400).json({ error: "Chaque photo doit faire moins de 2 Mo." });
+    const uploadDir = path.join(__dirname, "..", "uploads");
+    fs.mkdirSync(uploadDir, { recursive: true });
+    const filename = `${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
+    fs.writeFileSync(path.join(uploadDir, filename), buffer);
+    photoPaths.push(`/uploads/${filename}`);
+  }
+  const photoPath = photoPaths[0] || null;
+
   const result = db
     .prepare(
-      `INSERT INTO listings (title, price, category, description, color, seller_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO listings (title, price, category, description, color, photo, photos_json, seller_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
-    .run(title, Number(price), category, description || "", color || "#8C3D4E", req.user.id, Date.now());
+    .run(title, Number(price), category, description || "", color || "#8C3D4E", photoPath, JSON.stringify(photoPaths), req.user.id, Date.now());
 
   const listing = db
     .prepare(

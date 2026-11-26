@@ -89,7 +89,7 @@ function cardHTML(listing) {
   return `
     <button class="card" data-id="${listing.id}">
       <div class="card-visual" style="background: linear-gradient(135deg, ${listing.color}22, ${listing.color}55)">
-        <div class="dot" style="background:${listing.color}"></div>
+        ${listing.photo ? `<img class="listing-photo" src="${listing.photo}" alt="${escapeHTML(listing.title)}">` : `<div class="dot" style="background:${listing.color}"></div>`}
         <div class="seal" style="background: radial-gradient(circle at 35% 30%, #C9982E, #8a6a1f)">
           <span class="amount">${fcfa(listing.price).replace(" FCFA", "")}</span>
           <span class="fcfa">FCFA</span>
@@ -160,7 +160,7 @@ function openDetail(id) {
     <div class="overlay" id="overlay">
       <div class="sheet" onclick="event.stopPropagation()">
         <div class="sheet-visual" style="background: linear-gradient(135deg, ${listing.color}33, ${listing.color}66)">
-          <div class="dot" style="background:${listing.color}"></div>
+          ${(listing.photos_json ? JSON.parse(listing.photos_json) : (listing.photo ? [listing.photo] : [])).length ? `<div class="detail-gallery">${(listing.photos_json ? JSON.parse(listing.photos_json) : [listing.photo]).map((src,i)=>`<img class="listing-photo detail-photo" src="${src}" alt="Photo ${i+1} de ${escapeHTML(listing.title)}">`).join("")}</div>` : `<div class="dot" style="background:${listing.color}"></div>`}
           <div class="seal" style="background: radial-gradient(circle at 35% 30%, #C9982E, #8a6a1f)">
             <span class="amount">${fcfa(listing.price).replace(" FCFA", "")}</span>
             <span class="fcfa">FCFA</span>
@@ -236,6 +236,12 @@ function openNewListingModal() {
             </div>
           </div>
 
+          <label>Photos de l'article (jusqu'à 5)</label>
+          <div class="photo-actions"><label class="photo-btn" for="f-camera">📷 Prendre une photo</label><label class="photo-btn" for="f-gallery">🖼️ Choisir une photo</label></div>
+          <input id="f-camera" type="file" accept="image/*" capture="environment" hidden />
+          <input id="f-gallery" type="file" accept="image/*" multiple hidden />
+          <div id="photo-preview" class="photo-preview" hidden></div>
+
           <label>Description</label>
           <textarea id="f-description" rows="3" placeholder="État, détails, raison de la vente..."></textarea>
 
@@ -264,6 +270,30 @@ function openNewListingModal() {
     };
   });
 
+  let photoData = [];
+  const cameraInput = el("f-camera"), galleryInput = el("f-gallery"), preview = el("photo-preview");
+  async function selectPhotos(files) {
+    if (!files || !files.length) return;
+    for (const file of files) {
+      if (!file.type.startsWith("image/")) { alert("Choisis uniquement des images."); continue; }
+      if (file.size > 2 * 1024 * 1024) { alert("Chaque photo doit faire moins de 2 Mo."); continue; }
+      if (photoData.length >= 5) { alert("Tu peux ajouter au maximum 5 photos."); break; }
+      const data = await new Promise((resolve, reject) => {
+        const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(file);
+      });
+      photoData.push(data);
+    }
+    renderPreview();
+    cameraInput.value = galleryInput.value = "";
+  }
+  function renderPreview() {
+    preview.innerHTML = photoData.map((src,i)=>`<div class="photo-thumb"><img src="${src}" alt="Aperçu ${i+1}"><button type="button" class="photo-remove" data-remove="${i}">×</button></div>`).join("");
+    preview.hidden = photoData.length === 0;
+    preview.querySelectorAll("[data-remove]").forEach(btn => btn.onclick = () => { photoData.splice(Number(btn.dataset.remove),1); renderPreview(); });
+  }
+  cameraInput.onchange = () => selectPhotos(cameraInput.files);
+  galleryInput.onchange = () => selectPhotos(galleryInput.files);
+
   el("listing-form").onsubmit = async (e) => {
     e.preventDefault();
     const title = el("f-title").value.trim();
@@ -281,7 +311,7 @@ function openNewListingModal() {
     try {
       await api("/listings", {
         method: "POST",
-        body: JSON.stringify({ title, price, category, description, color: selectedColor }),
+        body: JSON.stringify({ title, price, category, description, color: selectedColor, photos: photoData }),
       });
       closeModal();
       loadListings();

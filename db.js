@@ -35,10 +35,15 @@ db.exec(`
     category TEXT NOT NULL,
     description TEXT,
     color TEXT NOT NULL,
+    photo TEXT,
+    photos_json TEXT,
     seller_id INTEGER NOT NULL,
     created_at INTEGER NOT NULL,
     FOREIGN KEY (seller_id) REFERENCES users(id)
   );
 `);
 
+// Migration douce pour les bases existantes.
+try { db.exec("ALTER TABLE listings ADD COLUMN photo TEXT"); } catch (e) { if (!String(e.message).includes("duplicate column")) throw e; }
+try { db.exec("ALTER TABLE listings ADD COLUMN photos_json TEXT"); } catch (e) { if (!String(e.message).includes("duplicate column")) throw e; }
 module.exports = db;
