@@ -14,6 +14,7 @@ function publicUser(user) {
   return { id: user.id, name: user.name, whatsapp: user.whatsapp };
 }
 
+// POST /api/auth/signup
 router.post("/signup", (req, res) => {
   const { name, whatsapp, password } = req.body;
   if (!name || !whatsapp || !password) {
@@ -38,6 +39,7 @@ router.post("/signup", (req, res) => {
   res.status(201).json({ token, user: publicUser(user) });
 });
 
+// POST /api/auth/login
 router.post("/login", (req, res) => {
   const { whatsapp, password } = req.body;
   if (!whatsapp || !password) {

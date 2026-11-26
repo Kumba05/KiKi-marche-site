@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Kiki Marché — Achète et vends près de toi</title>
+  <meta name="theme-color" content="#f8f7f2" />
+  <title>Kiki Marché — Le marché qui vous rapproche</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,400;0,600;1,500&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
@@ -11,24 +12,21 @@
 <body>
   <header class="header">
     <div class="header-top">
-      <div class="brand"><span>Kiki</span><em>Marché</em></div>
-      <div class="header-actions">
-        <button id="account-btn" class="btn-ghost"></button>
-        <button id="deposit-btn" class="btn-gold">+ Déposer</button>
-      </div>
+      <div><div class="brand"><span>Kiki</span><em>Marché</em></div><div class="tagline">Le marché qui vous rapproche ✨</div></div>
+      <div class="header-actions"><button id="account-btn" class="btn-ghost"></button><button id="deposit-btn" class="btn-gold">＋ Déposer</button></div>
     </div>
-    <input id="search-input" class="search-input" placeholder="Rechercher un parfum, une montre..." />
+    <input id="search-input" class="search-input" placeholder="⌕  Rechercher un parfum, une montre..." />
     <div id="categories" class="categories"></div>
     <button id="mine-toggle" class="mine-toggle" hidden></button>
   </header>
-
   <main class="main" id="main">
-    <p class="empty-state" id="empty-state" hidden>Aucune annonce ici pour l'instant.</p>
-    <div class="grid" id="grid"></div>
+    <section class="welcome-banner"><div class="banner-copy"><span class="eyebrow">BIENVENUE SUR KIKI MARCHÉ</span><h1>Les belles trouvailles<br/>sont <em>à portée de main.</em></h1><p>Achetez, vendez et faites découvrir vos coups de cœur.</p><button class="banner-cta" id="banner-deposit">＋ Déposer une annonce</button></div><div class="banner-art" aria-hidden="true"><span class="art-circle c1">✿</span><span class="art-circle c2">♡</span><span class="art-circle c3">✧</span><span class="art-circle c4">☼</span><div class="art-flower">✿</div></div></section>
+    <section class="earning-banner"><div class="earning-icon">♛</div><div class="earning-copy"><strong>Boostez vos ventes avec Kiki Plus</strong><span>Plus de visibilité, des outils pour votre boutique et des annonces mises en avant.</span></div><button id="plans-btn" class="plans-cta">Découvrir</button></section>
+    <div class="section-heading"><div><h2>À découvrir</h2><p>Les annonces de notre communauté</p></div><span class="sparkle">✦</span></div>
+    <p class="empty-state" id="empty-state" hidden>Aucune annonce ici pour l'instant.</p><div class="grid" id="grid"></div>
+    <section class="ideas-section"><h2>Vendez plus, simplement 🌷</h2><div class="ideas-grid"><article><span class="idea-icon">🚀</span><strong>Annonce boostée</strong><p>Faites remonter votre annonce en tête pendant une durée limitée.</p></article><article><span class="idea-icon">🏪</span><strong>Boutique Pro</strong><p>Une vitrine dédiée avec badge vendeur et statistiques de visites.</p></article><article><span class="idea-icon">🎁</span><strong>Offres & coupons</strong><p>Fidélisez vos acheteurs avec des réductions et offres spéciales.</p></article></div></section>
   </main>
-
-  <div id="modal-root"></div>
-
-  <script src="app.js"></script>
+  <footer class="site-footer"><div class="brand"><span>Kiki</span><em>Marché</em></div><p>Un marché local, de belles trouvailles et des opportunités pour tous.</p><small>© Kiki Marché</small></footer>
+  <div id="modal-root"></div><script src="app.js"></script>
 </body>
 </html>

@@ -10,9 +10,7 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 
 app.use(cors());
-// Limite relevée pour accepter les photos envoyées en base64 depuis le
-// formulaire de dépôt d'annonce (le frontend les redimensionne avant envoi).
-app.use(express.json({ limit: "6mb" }));
+app.use(express.json());
 
 app.use("/api/auth", authRouter);
 app.use("/api/listings", listingsRouter);
