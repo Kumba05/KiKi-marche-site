@@ -418,16 +418,25 @@ function openPlansModal() {
   modalRoot.innerHTML = `
     <div class="overlay" id="overlay"><div class="sheet" onclick="event.stopPropagation()">
       <div class="modal-header"><h2>Les offres Kiki Marché ✨</h2><button class="close-btn" id="close-plans" style="position:static">✕</button></div>
-      <div class="sheet-body"><p class="desc">Choisissez les options pour donner plus de visibilité à votre boutique.</p>
-        <div class="plan-card"><h3>Annonce Boostée 🚀</h3><div class="plan-price">À partir de 500 FCFA / 3 jours</div><p>Votre annonce remonte dans les résultats et reçoit un badge « Boostée ».</p></div>
-        <div class="plan-card featured"><h3>Kiki Plus 🌟</h3><div class="plan-price">2 500 FCFA / mois (proposition)</div><p>Jusqu'à 5 annonces boostées, badge vendeur Plus, statistiques de vues et vitrine personnalisée.</p></div>
-        <div class="plan-card"><h3>Boutique Pro 🏪</h3><div class="plan-price">5 000 FCFA / mois (proposition)</div><p>Vitrine professionnelle, annonces illimitées, mise en avant mensuelle et outils promotionnels.</p></div>
-        <p class="desc"><strong>Ces tarifs sont des idées.</strong> Le paiement et l'activation automatique ne sont pas encore configurés sur le site.</p>
-        <button class="btn-block btn-dark" id="plans-close-bottom">Compris</button>
+      <div class="sheet-body"><p class="desc">Choisissez une formule pour vendre plus, gagner en visibilité et développer votre boutique.</p>
+        <div class="plan-card"><h3>🌱 Gratuit</h3><div class="plan-price">0 FCFA / mois</div><p>Publiez des annonces, ajoutez jusqu'à 5 photos par annonce, contactez les acheteurs et gérez vos annonces.</p><button class="btn-block btn-outline plan-interest" data-plan="Gratuit">Choisir la formule gratuite</button></div>
+        <div class="plan-card"><h3>🚀 Boost à la carte</h3><div class="plan-price">500 FCFA / 3 jours</div><p>Annonce mise en avant, badge Boost et meilleure visibilité. Idéal pour vendre rapidement.</p><button class="btn-block btn-outline plan-interest" data-plan="Boost 500 FCFA / 3 jours">Demander un boost</button></div>
+        <div class="plan-card featured"><h3>🌟 Kiki Plus</h3><div class="plan-price">2 500 FCFA / mois</div><p>Badge Plus, jusqu'à 5 boosts par mois, vitrine vendeur, statistiques de vues et accès aux promotions.</p><button class="btn-block btn-dark plan-interest" data-plan="Kiki Plus 2 500 FCFA / mois">Choisir Kiki Plus</button></div>
+        <div class="plan-card"><h3>🏪 Boutique Pro</h3><div class="plan-price">5 000 FCFA / mois</div><p>Vitrine personnalisée, annonces en volume, badge Pro, 10 boosts mensuels, statistiques et outils promotionnels.</p><button class="btn-block btn-outline plan-interest" data-plan="Boutique Pro 5 000 FCFA / mois">Choisir Boutique Pro</button></div>
+        <div class="plan-card"><h3>📣 Publicité partenaire</h3><div class="plan-price">Tarif sur devis</div><p>Espaces publicitaires pour commerçants, marques et partenaires locaux.</p><button class="btn-block btn-outline plan-interest" data-plan="Publicité partenaire">Demander les tarifs</button></div>
+        <div class="plan-card"><h3>🎁 Parrainage</h3><div class="plan-price">Récompenses à définir</div><p>Invitez des amis et commerçants. Des récompenses pourront être proposées lorsque le programme sera activé.</p></div>
+        <p class="desc"><strong>À savoir :</strong> ces tarifs sont des propositions. Les boutons de choix enregistrent uniquement votre intérêt et n'effectuent aucun paiement. Le paiement Mobile Money et l'activation automatique des avantages doivent encore être intégrés.</p>
+        <button class="btn-block btn-dark" id="plans-close-bottom">Fermer</button>
       </div></div></div>`;
   el("overlay").onclick = closeModal;
   el("close-plans").onclick = closeModal;
   el("plans-close-bottom").onclick = closeModal;
+  modalRoot.querySelectorAll(".plan-interest").forEach(btn => btn.onclick = () => {
+    const plan = btn.dataset.plan;
+    const info = modalRoot.querySelector(".desc:last-of-type");
+    info.innerHTML = `<strong>Votre choix : ${escapeHTML(plan)}.</strong> La demande n'est pas envoyée automatiquement. Contactez l'administrateur de Kiki Marché pour confirmer cette formule et les modalités de paiement.`;
+    btn.textContent = "Choix affiché";
+  });
 }
 
 el("banner-deposit").onclick = openNewListingModal;
