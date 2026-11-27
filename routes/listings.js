@@ -1,8 +1,7 @@
 const express = require("express");
 const db = require("../db");
 const { requireAuth } = require("./auth");
-const fs = require("fs");
-const path = require("path");
+const config = require("../config");
 
 const router = express.Router();
 
@@ -17,90 +16,144 @@ const VALID_CATEGORIES = [
   "autres",
 ];
 
+// Limite de sécurité sur la taille de la photo (en base64). Le frontend
+// redimensionne déjà l'image avant envoi, donc on ne devrait presque
+// jamais toucher cette limite.
+const MAX_PHOTO_LENGTH = 4 * 1024 * 1024; // ~4 Mo de texte base64
+
 // GET /api/listings?category=parfums&q=montre
-router.get("/", (req, res) => {
-  const { category, q } = req.query;
+router.get("/", async (req, res) => {
+  try {
+    const { category, q } = req.query;
 
-  let sql = `
-    SELECT listings.*, users.name AS seller_name, users.whatsapp AS seller_whatsapp
-    FROM listings
-    JOIN users ON users.id = listings.seller_id
-    WHERE 1 = 1
-  `;
-  const params = [];
+    let sql = `
+      SELECT listings.*, users.name AS seller_name, users.whatsapp AS seller_whatsapp,
+             (users.pro_until > ?) AS seller_is_pro,
+             (listings.featured_until > ?) AS is_featured
+      FROM listings
+      JOIN users ON users.id = listings.seller_id
+      WHERE 1 = 1
+    `;
+    const now = Date.now();
+    const args = [now, now];
 
-  if (category && category !== "tous") {
-    sql += " AND listings.category = ?";
-    params.push(category);
+    if (category && category !== "tous") {
+      sql += " AND listings.category = ?";
+      args.push(category);
+    }
+    if (q) {
+      sql += " AND listings.title LIKE ?";
+      args.push(`%${q}%`);
+    }
+
+    sql += " ORDER BY is_featured DESC, listings.created_at DESC";
+
+    const rows = await db.all(sql, args);
+    res.json(
+      rows.map((r) => ({
+        ...r,
+        seller_is_pro: !!Number(r.seller_is_pro),
+        is_featured: !!Number(r.is_featured),
+      }))
+    );
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: "Erreur serveur, réessaie dans un instant." });
   }
-  if (q) {
-    sql += " AND listings.title LIKE ?";
-    params.push(`%${q}%`);
-  }
-
-  sql += " ORDER BY listings.created_at DESC";
-
-  const rows = db.prepare(sql).all(...params);
-  res.json(rows);
 });
 
 // POST /api/listings (auth requise)
-router.post("/", requireAuth, (req, res) => {
-  const { title, price, category, description, color, photo, photos } = req.body;
+router.post("/", requireAuth, async (req, res) => {
+  try {
+    const { title, price, category, description, color, photo } = req.body;
 
-  if (!title || !price || !category) {
-    return res.status(400).json({ error: "Titre, prix et catégorie requis." });
-  }
-  if (!VALID_CATEGORIES.includes(category)) {
-    return res.status(400).json({ error: "Catégorie invalide." });
-  }
+    if (!title || !price || !category) {
+      return res.status(400).json({ error: "Titre, prix et catégorie requis." });
+    }
+    if (!VALID_CATEGORIES.includes(category)) {
+      return res.status(400).json({ error: "Catégorie invalide." });
+    }
+    if (photo && (typeof photo !== "string" || photo.length > MAX_PHOTO_LENGTH)) {
+      return res.status(400).json({ error: "Photo trop volumineuse." });
+    }
+    if (photo && !photo.startsWith("data:image/")) {
+      return res.status(400).json({ error: "Format de photo invalide." });
+    }
 
-  const submittedPhotos = Array.isArray(photos) ? photos : (photo ? [photo] : []);
-  if (submittedPhotos.length > 5) return res.status(400).json({ error: "Maximum 5 photos par annonce." });
-  const photoPaths = [];
-  for (const imageData of submittedPhotos) {
-    if (!imageData) continue;
-    const match = /^data:image\/(jpeg|jpg|png|webp);base64,([A-Za-z0-9+/=]+)$/.exec(imageData);
-    if (!match) return res.status(400).json({ error: "Format photo non accepté." });
-    const ext = match[1] === "jpeg" ? "jpg" : match[1];
-    const buffer = Buffer.from(match[2], "base64");
-    if (buffer.length > 2 * 1024 * 1024) return res.status(400).json({ error: "Chaque photo doit faire moins de 2 Mo." });
-    const uploadDir = path.join(__dirname, "..", "uploads");
-    fs.mkdirSync(uploadDir, { recursive: true });
-    const filename = `${Date.now()}-${Math.random().toString(36).slice(2)}.${ext}`;
-    fs.writeFileSync(path.join(uploadDir, filename), buffer);
-    photoPaths.push(`/uploads/${filename}`);
-  }
-  const photoPath = photoPaths[0] || null;
+    // Limite d'annonces pour les vendeurs gratuits
+    const seller = await db.get("SELECT pro_until FROM users WHERE id = ?", [req.user.id]);
+    if (!seller) return res.status(401).json({ error: "Session invalide, reconnecte-toi." });
+    const isPro = Number(seller.pro_until) > Date.now();
+    if (!isPro) {
+      const count = await db.get("SELECT COUNT(*) AS n FROM listings WHERE seller_id = ?", [req.user.id]);
+      if (Number(count.n) >= config.FREE_LISTING_LIMIT) {
+        return res.status(403).json({
+          code: "limit",
+          error: `Tu as atteint la limite de ${config.FREE_LISTING_LIMIT} annonces gratuites. Passe en Boutique Pro pour publier sans limite.`,
+        });
+      }
+    }
 
-  const result = db
-    .prepare(
-      `INSERT INTO listings (title, price, category, description, color, photo, photos_json, seller_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(title, Number(price), category, description || "", color || "#8C3D4E", photoPath, JSON.stringify(photoPaths), req.user.id, Date.now());
+    const result = await db.run(
+      `INSERT INTO listings (title, price, category, description, color, photo, seller_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        title,
+        Number(price),
+        category,
+        description || "",
+        color || "#8C3D4E",
+        photo || null,
+        req.user.id,
+        Date.now(),
+      ]
+    );
 
-  const listing = db
-    .prepare(
+    const listing = await db.get(
       `SELECT listings.*, users.name AS seller_name, users.whatsapp AS seller_whatsapp
        FROM listings JOIN users ON users.id = listings.seller_id
-       WHERE listings.id = ?`
-    )
-    .get(result.lastInsertRowid);
+       WHERE listings.id = ?`,
+      [Number(result.lastInsertRowid)]
+    );
 
-  res.status(201).json(listing);
+    res.status(201).json({ ...listing, seller_is_pro: isPro, is_featured: false });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: "Erreur serveur, réessaie dans un instant." });
+  }
 });
 
 // DELETE /api/listings/:id (auth requise, propriétaire uniquement)
-router.delete("/:id", requireAuth, (req, res) => {
-  const listing = db.prepare("SELECT * FROM listings WHERE id = ?").get(req.params.id);
-  if (!listing) return res.status(404).json({ error: "Annonce introuvable." });
-  if (listing.seller_id !== req.user.id) {
-    return res.status(403).json({ error: "Tu ne peux supprimer que tes propres annonces." });
+// GET /api/listings/mine (auth requise) : mes annonces, sans les photos
+router.get("/mine", requireAuth, async (req, res) => {
+  try {
+    const rows = await db.all(
+      `SELECT id, title, price, category, color, created_at, featured_until
+       FROM listings WHERE seller_id = ? ORDER BY created_at DESC`,
+      [req.user.id]
+    );
+    const now = Date.now();
+    res.json(rows.map((r) => ({ ...r, is_featured: Number(r.featured_until) > now })));
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: "Erreur serveur, réessaie dans un instant." });
   }
+});
 
-  db.prepare("DELETE FROM listings WHERE id = ?").run(req.params.id);
-  res.json({ success: true });
+router.delete("/:id", requireAuth, async (req, res) => {
+  try {
+    const listing = await db.get("SELECT * FROM listings WHERE id = ?", [req.params.id]);
+    if (!listing) return res.status(404).json({ error: "Annonce introuvable." });
+    if (Number(listing.seller_id) !== req.user.id) {
+      return res.status(403).json({ error: "Tu ne peux supprimer que tes propres annonces." });
+    }
+
+    await db.run("DELETE FROM listings WHERE id = ?", [req.params.id]);
+    res.json({ success: true });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: "Erreur serveur, réessaie dans un instant." });
+  }
 });
 
 module.exports = router;

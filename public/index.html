@@ -3,30 +3,106 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#f8f7f2" />
-  <title>Kiki Marché — Le marché qui vous rapproche</title>
+  <meta name="theme-color" content="#FFF6F1" />
+  <title>Kiki Marché — Achète et vends près de toi</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,400;0,600;1,500&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,wght@0,400;0,600;0,700;1,500&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <header class="header">
     <div class="header-top">
-      <div><div class="brand"><span>Kiki</span><em>Marché</em></div><div class="tagline">Le marché qui vous rapproche ✨</div></div>
-      <div class="header-actions"><button id="account-btn" class="btn-ghost"></button><button id="deposit-btn" class="btn-gold">＋ Déposer</button></div>
+      <a class="brand" href="/" aria-label="Kiki Marché"><span>Kiki</span><em>Marché</em></a>
+      <div class="header-actions">
+        <button id="account-btn" class="btn-ghost"></button>
+        <button id="deposit-btn" class="btn-gold">+ Déposer</button>
+      </div>
     </div>
-    <input id="search-input" class="search-input" placeholder="⌕  Rechercher un parfum, une montre..." />
-    <div id="categories" class="categories"></div>
-    <button id="mine-toggle" class="mine-toggle" hidden></button>
   </header>
+
+  <section class="hero">
+    <div class="hero-inner">
+      <p class="hero-kicker">Le marché des vendeurs de chez nous</p>
+      <h1>Trouve ta <em>pépite</em>,<br />vends sans effort.</h1>
+      <p class="hero-sub">Parfums, montres, accessoires, mode… Découvre des articles près de toi.</p>
+      <div class="hero-cta">
+        <button class="btn-primary-lg" id="hero-sell">Vendre un article</button>
+        <button class="btn-soft-lg" id="hero-pro">Boutique Pro ✨</button>
+      </div>
+      <div class="search-wrap">
+        <input id="search-input" class="search-input" placeholder="Rechercher un parfum, une montre..." />
+      </div>
+    </div>
+    <div class="hero-blob b1"></div>
+    <div class="hero-blob b2"></div>
+    <div class="hero-blob b3"></div>
+  </section>
+
+  <div class="cat-bar">
+    <div id="categories" class="categories"></div>
+  </div>
+
   <main class="main" id="main">
-    <section class="welcome-banner"><div class="banner-copy"><span class="eyebrow">BIENVENUE SUR KIKI MARCHÉ</span><h1>Les belles trouvailles<br/>sont <em>à portée de main.</em></h1><p>Achetez, vendez et faites découvrir vos coups de cœur.</p><button class="banner-cta" id="banner-deposit">＋ Déposer une annonce</button></div><div class="banner-art" aria-hidden="true"><span class="art-circle c1">✿</span><span class="art-circle c2">♡</span><span class="art-circle c3">✧</span><span class="art-circle c4">☼</span><div class="art-flower">✿</div></div></section>
-    <section class="earning-banner"><div class="earning-icon">♛</div><div class="earning-copy"><strong>Boostez vos ventes avec Kiki Plus</strong><span>Plus de visibilité, des outils pour votre boutique et des annonces mises en avant.</span></div><button id="plans-btn" class="plans-cta">Découvrir</button></section>
-    <div class="section-heading"><div><h2>À découvrir</h2><p>Les annonces de notre communauté</p></div><span class="sparkle">✦</span></div>
-    <p class="empty-state" id="empty-state" hidden>Aucune annonce ici pour l'instant.</p><div class="grid" id="grid"></div>
-    <section class="ideas-section"><h2>Vendez plus, simplement 🌷</h2><div class="ideas-grid"><article><span class="idea-icon">🚀</span><strong>Annonce boostée</strong><p>Faites remonter votre annonce en tête pendant une durée limitée.</p></article><article><span class="idea-icon">🏪</span><strong>Boutique Pro</strong><p>Une vitrine dédiée avec badge vendeur et statistiques de visites.</p></article><article><span class="idea-icon">🎁</span><strong>Offres & coupons</strong><p>Fidélisez vos acheteurs avec des réductions et offres spéciales.</p></article></div></section>
+    <div class="toolbar">
+      <button id="mine-toggle" class="mine-toggle" hidden></button>
+    </div>
+
+    <section id="featured-section" hidden>
+      <h2 class="section-title"><span class="star">★</span> À la une</h2>
+      <div class="grid featured-grid" id="featured-grid"></div>
+      <h2 class="section-title">Dernières annonces</h2>
+    </section>
+
+    <p class="empty-state" id="empty-state" hidden>Aucune annonce ici pour l'instant.</p>
+    <div class="grid" id="grid"></div>
   </main>
-  <footer class="site-footer"><div class="brand"><span>Kiki</span><em>Marché</em></div><p>Un marché local, de belles trouvailles et des opportunités pour tous.</p><small>© Kiki Marché</small></footer>
-  <div id="modal-root"></div><script src="app.js"></script>
+
+  <section class="pricing" id="pricing">
+    <div class="pricing-inner">
+      <p class="hero-kicker">Pour les vendeurs</p>
+      <h2 class="pricing-title">Vends plus, avec <em>Boutique Pro</em></h2>
+      <div class="plans">
+        <article class="plan">
+          <h3>Gratuit</h3>
+          <p class="plan-price">0 <small>FCFA</small></p>
+          <ul>
+            <li>Jusqu'à <b id="free-limit">5</b> annonces</li>
+            <li>Photos et contact WhatsApp</li>
+            <li>Compte vendeur</li>
+          </ul>
+        </article>
+        <article class="plan plan-pro">
+          <span class="plan-flag">Le plus choisi</span>
+          <h3>Boutique Pro</h3>
+          <p class="plan-price"><span id="pro-price">3 000</span> <small>FCFA / mois</small></p>
+          <ul>
+            <li>Annonces <b>illimitées</b></li>
+            <li>Badge <b>Pro ✓</b> qui rassure les acheteurs</li>
+            <li>Mises à la une à prix réduit</li>
+          </ul>
+          <button class="btn-primary-lg" id="plan-pro-btn">Passer en Pro</button>
+        </article>
+        <article class="plan">
+          <h3>À la une</h3>
+          <p class="plan-price"><span id="boost-price">1 000</span> <small>FCFA / <span id="boost-days">7</span> j</small></p>
+          <ul>
+            <li>Ton annonce en haut de la page</li>
+            <li>Badge ★ visible</li>
+            <li><span id="boost-pro-price">500</span> FCFA pour les Pro</li>
+          </ul>
+          <button class="btn-soft-lg" id="plan-boost-btn">Mettre en avant</button>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <footer class="footer">
+    <div class="brand"><span>Kiki</span><em>Marché</em></div>
+    <p>Fait avec ♥ à Dakar · par Kiki Collection</p>
+  </footer>
+
+  <div id="modal-root"></div>
+
+  <script src="app.js"></script>
 </body>
 </html>

@@ -1,49 +1,88 @@
-const Database = require("better-sqlite3");
+const { createClient } = require("@libsql/client");
 const path = require("path");
-const fs = require("fs");
 
-// En local : le fichier kiki.db est créé dans le dossier du projet.
-// En production (Render/Railway) : définis la variable d'environnement
-// DB_PATH pour pointer vers le disque persistant que tu as monté,
-// par exemple DB_PATH=/data/kiki.db — sinon les données disparaissent
-// à chaque redéploiement.
-const dbPath = process.env.DB_PATH || path.join(__dirname, "kiki.db");
+// En local (rien à configurer) : la base vit dans un fichier kiki.db
+// à côté du projet, via le mode "file:" de libSQL.
+//
+// En production : définis TURSO_DATABASE_URL et TURSO_AUTH_TOKEN
+// (fournis par ton compte Turso, voir README.md) pour que les données
+// soient stockées sur une vraie base distante et permanente, qui ne
+// disparaît jamais, même quand Render redéploie le service.
+const url = process.env.TURSO_DATABASE_URL || `file:${path.join(__dirname, "kiki.db")}`;
+const authToken = process.env.TURSO_AUTH_TOKEN;
 
-// S'assure que le dossier de destination existe (utile pour /data)
-const dbDir = path.dirname(dbPath);
-if (!fs.existsSync(dbDir)) {
-  fs.mkdirSync(dbDir, { recursive: true });
+const client = createClient(authToken ? { url, authToken } : { url });
+
+async function run(sql, args = []) {
+  return client.execute({ sql, args });
 }
 
-const db = new Database(dbPath);
+async function get(sql, args = []) {
+  const result = await client.execute({ sql, args });
+  return result.rows[0];
+}
 
-db.pragma("journal_mode = WAL");
+async function all(sql, args = []) {
+  const result = await client.execute({ sql, args });
+  return result.rows;
+}
 
-db.exec(`
-  CREATE TABLE IF NOT EXISTS users (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL,
-    whatsapp TEXT NOT NULL UNIQUE,
-    password_hash TEXT NOT NULL,
-    created_at INTEGER NOT NULL
-  );
+// Ajoute une colonne si elle n'existe pas encore (mise à jour douce d'une
+// base créée par une ancienne version du site, sans perdre les données).
+async function addColumnIfMissing(table, column, definition) {
+  const info = await client.execute(`PRAGMA table_info(${table})`);
+  if (!info.rows.some((c) => c.name === column)) {
+    await client.execute(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+  }
+}
 
-  CREATE TABLE IF NOT EXISTS listings (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    title TEXT NOT NULL,
-    price INTEGER NOT NULL,
-    category TEXT NOT NULL,
-    description TEXT,
-    color TEXT NOT NULL,
-    photo TEXT,
-    photos_json TEXT,
-    seller_id INTEGER NOT NULL,
-    created_at INTEGER NOT NULL,
-    FOREIGN KEY (seller_id) REFERENCES users(id)
-  );
-`);
+async function init() {
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS users (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      whatsapp TEXT NOT NULL UNIQUE,
+      password_hash TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    )
+  `);
 
-// Migration douce pour les bases existantes.
-try { db.exec("ALTER TABLE listings ADD COLUMN photo TEXT"); } catch (e) { if (!String(e.message).includes("duplicate column")) throw e; }
-try { db.exec("ALTER TABLE listings ADD COLUMN photos_json TEXT"); } catch (e) { if (!String(e.message).includes("duplicate column")) throw e; }
-module.exports = db;
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS listings (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      price INTEGER NOT NULL,
+      category TEXT NOT NULL,
+      description TEXT,
+      color TEXT NOT NULL,
+      seller_id INTEGER NOT NULL,
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (seller_id) REFERENCES users(id)
+    )
+  `);
+
+  // Demandes de paiement (Wave / Orange Money validés à la main)
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS payments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      type TEXT NOT NULL,
+      listing_id INTEGER,
+      amount INTEGER NOT NULL,
+      reference TEXT,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at INTEGER NOT NULL,
+      decided_at INTEGER,
+      FOREIGN KEY (user_id) REFERENCES users(id)
+    )
+  `);
+
+  await addColumnIfMissing("listings", "photo", "TEXT");
+  await addColumnIfMissing("listings", "featured_until", "INTEGER NOT NULL DEFAULT 0");
+  await addColumnIfMissing("users", "pro_until", "INTEGER NOT NULL DEFAULT 0");
+
+  await client.execute("CREATE INDEX IF NOT EXISTS idx_listings_seller ON listings(seller_id)");
+  await client.execute("CREATE INDEX IF NOT EXISTS idx_payments_status ON payments(status)");
+}
+
+module.exports = { client, run, get, all, init };

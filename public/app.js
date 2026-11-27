@@ -10,7 +10,9 @@ const CATEGORIES = [
   { id: "autres", label: "Autres" },
 ];
 
-const COLORS = ["#8C3D4E", "#C9982E", "#5C6E5A", "#3D4E8C"];
+const COLORS = ["#E0607E", "#E9AE3A", "#6DB89A", "#7B8CDE"];
+const MAX_PHOTO_DIMENSION = 900; // px, après redimensionnement
+const PHOTO_JPEG_QUALITY = 0.72;
 
 let state = {
   listings: [],
@@ -19,6 +21,7 @@ let state = {
   onlyMine: false,
   token: localStorage.getItem("kiki-token") || null,
   user: JSON.parse(localStorage.getItem("kiki-user") || "null"),
+  config: { free_limit: 5, pro_price: 3000, pro_days: 30, boost_price: 1000, boost_pro_price: 500, boost_days: 7, payment_info: "", admin_whatsapp: "" },
 };
 
 const el = (id) => document.getElementById(id);
@@ -40,8 +43,43 @@ async function api(path, options = {}) {
   if (state.token) headers.Authorization = `Bearer ${state.token}`;
   const res = await fetch(`/api${path}`, { ...options, headers });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || "Une erreur est survenue.");
+  if (!res.ok) {
+    const err = new Error(data.error || "Une erreur est survenue.");
+    err.code = data.code;
+    throw err;
+  }
   return data;
+}
+
+// Lit un fichier image choisi par l'utilisateur, le redimensionne sur un
+// <canvas> (pour limiter le poids envoyé au serveur) et renvoie une
+// chaîne base64 (data URL) prête à être stockée.
+function resizeImageFile(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Lecture du fichier impossible."));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error("Image invalide."));
+      img.onload = () => {
+        let { width, height } = img;
+        if (width > height && width > MAX_PHOTO_DIMENSION) {
+          height = Math.round((height * MAX_PHOTO_DIMENSION) / width);
+          width = MAX_PHOTO_DIMENSION;
+        } else if (height > MAX_PHOTO_DIMENSION) {
+          width = Math.round((width * MAX_PHOTO_DIMENSION) / height);
+          height = MAX_PHOTO_DIMENSION;
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = width;
+        canvas.height = height;
+        canvas.getContext("2d").drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL("image/jpeg", PHOTO_JPEG_QUALITY));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 function renderCategories() {
@@ -63,8 +101,8 @@ function renderCategories() {
 function renderAccountArea() {
   const btn = el("account-btn");
   if (state.user) {
-    btn.textContent = `${state.user.name} · déconnexion`;
-    btn.onclick = logout;
+    btn.textContent = `${state.user.name}${state.user.is_pro ? " ✓" : ""}`;
+    btn.onclick = openDashboard;
   } else {
     btn.textContent = "Se connecter";
     btn.onclick = () => openAccountModal();
@@ -85,12 +123,27 @@ function renderAccountArea() {
   }
 }
 
+function visualHTML(listing) {
+  if (listing.photo) {
+    return `<img src="${listing.photo}" alt="${escapeHTML(listing.title)}" />`;
+  }
+  return `<div class="dot" style="background:${listing.color}"></div>`;
+}
+
+function proTag(listing) {
+  return listing.seller_is_pro ? `<span class="pro-tag">Pro ✓</span>` : "";
+}
+
 function cardHTML(listing) {
+  const bg = listing.photo
+    ? "#f5ebe6"
+    : `linear-gradient(135deg, ${listing.color}33, ${listing.color}77)`;
   return `
-    <button class="card" data-id="${listing.id}">
-      <div class="card-visual" style="background: linear-gradient(135deg, ${listing.color}22, ${listing.color}55)">
-        ${listing.photo ? `<img class="listing-photo" src="${listing.photo}" alt="${escapeHTML(listing.title)}">` : `<div class="dot" style="background:${listing.color}"></div>`}
-        <div class="seal" style="background: radial-gradient(circle at 35% 30%, #C9982E, #8a6a1f)">
+    <button class="card${listing.is_featured ? " is-featured" : ""}" data-id="${listing.id}">
+      <div class="card-visual" style="background: ${bg}">
+        ${visualHTML(listing)}
+        ${listing.is_featured ? `<span class="flag-featured">★ À la une</span>` : ""}
+        <div class="seal">
           <span class="amount">${fcfa(listing.price).replace(" FCFA", "")}</span>
           <span class="fcfa">FCFA</span>
         </div>
@@ -98,7 +151,7 @@ function cardHTML(listing) {
       <div class="card-body">
         <span class="badge">${CATEGORIES.find((c) => c.id === listing.category)?.label || ""}</span>
         <h3 class="card-title">${escapeHTML(listing.title)}</h3>
-        <p class="card-meta">${escapeHTML(listing.seller_name)} · ${timeAgo(listing.created_at)}</p>
+        <p class="card-meta">${escapeHTML(listing.seller_name)}${proTag(listing)} · ${timeAgo(listing.created_at)}</p>
       </div>
     </button>
   `;
@@ -127,19 +180,31 @@ async function loadListings() {
   }
 }
 
+function bindCards(container) {
+  container.querySelectorAll(".card").forEach((card) => {
+    card.onclick = () => openDetail(Number(card.dataset.id));
+  });
+}
+
 function renderGrid() {
   const grid = el("grid");
   const empty = el("empty-state");
+  const featuredSection = el("featured-section");
+  const featured = state.listings.filter((l) => l.is_featured);
+  const others = state.listings.filter((l) => !l.is_featured);
+
+  featuredSection.hidden = featured.length === 0;
+  el("featured-grid").innerHTML = featured.map(cardHTML).join("");
+  bindCards(el("featured-grid"));
+
   if (state.listings.length === 0) {
     grid.innerHTML = "";
     empty.hidden = false;
     empty.textContent = state.onlyMine ? "Tu n'as encore rien publié." : "Aucune annonce ici pour l'instant.";
   } else {
     empty.hidden = true;
-    grid.innerHTML = state.listings.map(cardHTML).join("");
-    grid.querySelectorAll(".card").forEach((card) => {
-      card.onclick = () => openDetail(Number(card.dataset.id));
-    });
+    grid.innerHTML = others.map(cardHTML).join("");
+    bindCards(grid);
   }
 }
 
@@ -155,13 +220,16 @@ function openDetail(id) {
   const waLink = `https://wa.me/${listing.seller_whatsapp}?text=${encodeURIComponent(
     `Bonjour, votre annonce "${listing.title}" sur Kiki Marché m'intéresse.`
   )}`;
+  const bg = listing.photo
+    ? "#eee"
+    : `linear-gradient(135deg, ${listing.color}33, ${listing.color}66)`;
 
   modalRoot.innerHTML = `
     <div class="overlay" id="overlay">
       <div class="sheet" onclick="event.stopPropagation()">
-        <div class="sheet-visual" style="background: linear-gradient(135deg, ${listing.color}33, ${listing.color}66)">
-          ${(listing.photos_json ? JSON.parse(listing.photos_json) : (listing.photo ? [listing.photo] : [])).length ? `<div class="detail-gallery">${(listing.photos_json ? JSON.parse(listing.photos_json) : [listing.photo]).map((src,i)=>`<img class="listing-photo detail-photo" src="${src}" alt="Photo ${i+1} de ${escapeHTML(listing.title)}">`).join("")}</div>` : `<div class="dot" style="background:${listing.color}"></div>`}
-          <div class="seal" style="background: radial-gradient(circle at 35% 30%, #C9982E, #8a6a1f)">
+        <div class="sheet-visual" style="background: ${bg}">
+          ${visualHTML(listing)}
+          <div class="seal">
             <span class="amount">${fcfa(listing.price).replace(" FCFA", "")}</span>
             <span class="fcfa">FCFA</span>
           </div>
@@ -173,12 +241,12 @@ function openDetail(id) {
           <p class="price-line">${fcfa(listing.price)}</p>
           <p class="desc">${escapeHTML(listing.description || "")}</p>
           <div class="meta-row">
-            <span>Vendu par ${escapeHTML(listing.seller_name)}</span>
+            <span>Vendu par ${escapeHTML(listing.seller_name)}${proTag(listing)}</span>
             <span>${timeAgo(listing.created_at)}</span>
           </div>
           ${
             isOwner
-              ? `<button class="btn-block btn-outline" id="delete-listing">Supprimer mon annonce</button>`
+              ? `${listing.is_featured ? "" : `<button class="btn-block btn-gold" id="boost-listing">★ Mettre à la une</button>`}<button class="btn-block btn-outline" id="delete-listing">Supprimer mon annonce</button>`
               : `<a class="btn-block btn-primary" href="${waLink}" target="_blank" rel="noopener noreferrer">Contacter sur WhatsApp</a>`
           }
         </div>
@@ -189,6 +257,8 @@ function openDetail(id) {
   el("close-detail").onclick = closeModal;
   if (isOwner) {
     el("delete-listing").onclick = () => deleteListing(listing.id);
+    const boostBtn = el("boost-listing");
+    if (boostBtn) boostBtn.onclick = () => openPaymentModal({ type: "boost", listing });
   }
 }
 
@@ -209,6 +279,7 @@ function openNewListingModal() {
   }
 
   let selectedColor = COLORS[0];
+  let photoDataUrl = null;
 
   modalRoot.innerHTML = `
     <div class="overlay" id="overlay">
@@ -236,16 +307,20 @@ function openNewListingModal() {
             </div>
           </div>
 
-          <label>Photos de l'article (jusqu'à 5)</label>
-          <div class="photo-actions"><label class="photo-btn" for="f-camera">📷 Prendre une photo</label><label class="photo-btn" for="f-gallery">🖼️ Choisir une photo</label></div>
-          <input id="f-camera" type="file" accept="image/*" capture="environment" hidden />
-          <input id="f-gallery" type="file" accept="image/*" multiple hidden />
-          <div id="photo-preview" class="photo-preview" hidden></div>
-
           <label>Description</label>
           <textarea id="f-description" rows="3" placeholder="État, détails, raison de la vente..."></textarea>
 
-          <label>Couleur du visuel</label>
+          <label>Photo de l'article</label>
+          <div class="photo-upload">
+            <div class="photo-upload-zone">
+              <img class="photo-preview" id="photo-preview" alt="Aperçu" />
+              <span class="photo-upload-text" id="photo-upload-text">Prends une photo ou choisis-en une sur ton appareil (facultatif)</span>
+              <button type="button" class="photo-remove" id="photo-remove">Retirer</button>
+            </div>
+            <input type="file" id="f-photo" accept="image/*" capture="environment" style="margin-top:8px;" />
+          </div>
+
+          <label>Couleur du visuel (si pas de photo)</label>
           <div class="color-swatches" id="color-swatches">
             ${COLORS.map(
               (c, i) => `<button type="button" class="swatch${i === 0 ? " selected" : ""}" data-color="${c}" style="background:${c}"></button>`
@@ -253,7 +328,7 @@ function openNewListingModal() {
           </div>
 
           <p class="error-text" id="form-error" hidden></p>
-          <button type="submit" class="btn-block btn-dark">Publier l'annonce</button>
+          <button type="submit" class="btn-block btn-dark" id="submit-listing">Publier l'annonce</button>
         </div>
       </form>
     </div>
@@ -270,29 +345,34 @@ function openNewListingModal() {
     };
   });
 
-  let photoData = [];
-  const cameraInput = el("f-camera"), galleryInput = el("f-gallery"), preview = el("photo-preview");
-  async function selectPhotos(files) {
-    if (!files || !files.length) return;
-    for (const file of files) {
-      if (!file.type.startsWith("image/")) { alert("Choisis uniquement des images."); continue; }
-      if (file.size > 2 * 1024 * 1024) { alert("Chaque photo doit faire moins de 2 Mo."); continue; }
-      if (photoData.length >= 5) { alert("Tu peux ajouter au maximum 5 photos."); break; }
-      const data = await new Promise((resolve, reject) => {
-        const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = reject; reader.readAsDataURL(file);
-      });
-      photoData.push(data);
+  const photoInput = el("f-photo");
+  const photoPreview = el("photo-preview");
+  const photoText = el("photo-upload-text");
+  const photoRemoveBtn = el("photo-remove");
+
+  photoInput.onchange = async () => {
+    const file = photoInput.files[0];
+    if (!file) return;
+    photoText.textContent = "Traitement de la photo...";
+    try {
+      photoDataUrl = await resizeImageFile(file);
+      photoPreview.src = photoDataUrl;
+      photoPreview.classList.add("visible");
+      photoRemoveBtn.classList.add("visible");
+      photoText.textContent = "Photo ajoutée ✓";
+    } catch (err) {
+      photoText.textContent = "Impossible de lire cette image, réessaie.";
+      photoDataUrl = null;
     }
-    renderPreview();
-    cameraInput.value = galleryInput.value = "";
-  }
-  function renderPreview() {
-    preview.innerHTML = photoData.map((src,i)=>`<div class="photo-thumb"><img src="${src}" alt="Aperçu ${i+1}"><button type="button" class="photo-remove" data-remove="${i}">×</button></div>`).join("");
-    preview.hidden = photoData.length === 0;
-    preview.querySelectorAll("[data-remove]").forEach(btn => btn.onclick = () => { photoData.splice(Number(btn.dataset.remove),1); renderPreview(); });
-  }
-  cameraInput.onchange = () => selectPhotos(cameraInput.files);
-  galleryInput.onchange = () => selectPhotos(galleryInput.files);
+  };
+
+  photoRemoveBtn.onclick = () => {
+    photoDataUrl = null;
+    photoInput.value = "";
+    photoPreview.classList.remove("visible");
+    photoRemoveBtn.classList.remove("visible");
+    photoText.textContent = "Prends une photo ou choisis-en une sur ton appareil (facultatif)";
+  };
 
   el("listing-form").onsubmit = async (e) => {
     e.preventDefault();
@@ -301,6 +381,7 @@ function openNewListingModal() {
     const category = el("f-category").value;
     const description = el("f-description").value.trim();
     const errorEl = el("form-error");
+    const submitBtn = el("submit-listing");
 
     if (!title || !price) {
       errorEl.textContent = "Merci de remplir le titre et le prix.";
@@ -308,16 +389,33 @@ function openNewListingModal() {
       return;
     }
 
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Publication...";
+
     try {
       await api("/listings", {
         method: "POST",
-        body: JSON.stringify({ title, price, category, description, color: selectedColor, photos: photoData }),
+        body: JSON.stringify({
+          title,
+          price,
+          category,
+          description,
+          color: selectedColor,
+          photo: photoDataUrl,
+        }),
       });
       closeModal();
       loadListings();
+      refreshMe();
     } catch (err) {
+      if (err.code === "limit") {
+        openPaymentModal({ type: "pro", limitMessage: err.message });
+        return;
+      }
       errorEl.textContent = err.message;
       errorEl.hidden = false;
+      submitBtn.disabled = false;
+      submitBtn.textContent = "Publier l'annonce";
     }
   };
 }
@@ -348,7 +446,7 @@ function openAccountModal() {
             <input id="a-password" type="password" placeholder="6 caractères minimum" />
 
             <p class="error-text" id="account-error" hidden></p>
-            <button type="submit" class="btn-block btn-gold" style="color:#241c08">
+            <button type="submit" class="btn-block btn-dark">
               ${mode === "login" ? "Se connecter" : "Créer mon compte"}
             </button>
           </div>
@@ -380,6 +478,7 @@ function openAccountModal() {
         closeModal();
         renderAccountArea();
         loadListings();
+        refreshMe();
       } catch (err) {
         errorEl.textContent = err.message;
         errorEl.hidden = false;
@@ -400,11 +499,256 @@ function logout() {
   loadListings();
 }
 
+
+// ---------- Monétisation ----------
+const fmtDate = (ts) => new Date(ts).toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
+
+async function loadConfig() {
+  try {
+    state.config = await api("/config");
+    const c = state.config;
+    el("free-limit").textContent = c.free_limit;
+    el("pro-price").textContent = new Intl.NumberFormat("fr-FR").format(c.pro_price);
+    el("boost-price").textContent = new Intl.NumberFormat("fr-FR").format(c.boost_price);
+    el("boost-pro-price").textContent = new Intl.NumberFormat("fr-FR").format(c.boost_pro_price);
+    el("boost-days").textContent = c.boost_days;
+  } catch (e) {
+    console.error(e);
+  }
+}
+
+// Met à jour les infos du compte (abonnement Pro, etc.)
+async function refreshMe() {
+  if (!state.token) return null;
+  try {
+    const me = await api("/auth/me");
+    state.user = { ...state.user, ...me };
+    localStorage.setItem("kiki-user", JSON.stringify(state.user));
+    renderAccountArea();
+    return me;
+  } catch (e) {
+    if (/Session invalide|Connexion requise/.test(e.message)) logout();
+    return null;
+  }
+}
+
+function paymentInstructions() {
+  const c = state.config;
+  const info = c.payment_info
+    ? escapeHTML(c.payment_info)
+    : "Contacte-nous sur WhatsApp pour recevoir les coordonnées de paiement (Wave / Orange Money).";
+  const wa = c.admin_whatsapp
+    ? `<a href="https://wa.me/${c.admin_whatsapp}" target="_blank" rel="noopener noreferrer">Écrire sur WhatsApp</a>`
+    : "";
+  return `<div class="pay-box"><b>Comment payer</b><br>${info}<br>${wa}</div>`;
+}
+
+// type "pro" : abonnement Boutique Pro — type "boost" : annonce à la une
+async function openPaymentModal({ type, listing, limitMessage }) {
+  if (!state.user) return openAccountModal();
+  const c = state.config;
+  const me = (await refreshMe()) || state.user;
+  const isBoost = type === "boost";
+  const amount = isBoost ? (me.is_pro ? c.boost_pro_price : c.boost_price) : c.pro_price;
+  const title = isBoost ? "Mettre à la une" : "Boutique Pro";
+  const detail = isBoost
+    ? `« ${escapeHTML(listing.title)} » sera en haut de la page pendant ${c.boost_days} jours.`
+    : `Annonces illimitées + badge Pro ✓ pendant ${c.pro_days} jours.`;
+
+  modalRoot.innerHTML = `
+    <div class="overlay" id="overlay">
+      <form class="sheet" id="pay-form" onclick="event.stopPropagation()">
+        <div class="modal-header">
+          <h2>${title}</h2>
+          <button type="button" class="close-btn" id="close-pay" style="position:static">✕</button>
+        </div>
+        <div class="sheet-body">
+          ${limitMessage ? `<p class="error-text" style="margin-top:0">${escapeHTML(limitMessage)}</p>` : ""}
+          <p class="desc">${detail}</p>
+          <div class="big-amount">${fcfa(amount)}</div>
+          ${paymentInstructions()}
+          <label>Référence ou numéro de la transaction</label>
+          <input id="p-ref" placeholder="Ex : numéro Wave / Orange Money utilisé" />
+          <p class="error-text" id="pay-error" hidden></p>
+          <p class="ok-text" id="pay-ok" hidden></p>
+          <button type="submit" class="btn-block btn-dark" id="pay-submit">J'ai payé, envoyer ma demande</button>
+          <p class="desc" style="font-size:12.5px;margin-top:10px">Ta demande est validée à la main, en général en quelques heures.</p>
+        </div>
+      </form>
+    </div>`;
+  el("overlay").onclick = closeModal;
+  el("close-pay").onclick = closeModal;
+  el("pay-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = el("pay-submit");
+    btn.disabled = true;
+    try {
+      await api("/payments", {
+        method: "POST",
+        body: JSON.stringify({ type, listing_id: listing ? listing.id : undefined, reference: el("p-ref").value }),
+      });
+      el("pay-error").hidden = true;
+      el("pay-ok").textContent = "Demande envoyée ✓ Tu seras activé dès que le paiement est vérifié.";
+      el("pay-ok").hidden = false;
+      btn.textContent = "Envoyée";
+    } catch (err) {
+      el("pay-error").textContent = err.message;
+      el("pay-error").hidden = false;
+      btn.disabled = false;
+    }
+  };
+}
+
+const PAY_LABELS = { pending: "En attente", approved: "Validé", rejected: "Refusé" };
+
+async function openDashboard() {
+  const me = (await refreshMe()) || state.user;
+  let mine = [];
+  let payments = [];
+  try {
+    [mine, payments] = await Promise.all([api("/listings/mine"), api("/payments/mine")]);
+  } catch (e) {
+    console.error(e);
+  }
+  const c = state.config;
+  const limit = me.free_limit || c.free_limit;
+  const count = me.listing_count ?? mine.length;
+  const pct = Math.min(100, Math.round((count / Math.max(1, limit)) * 100));
+
+  const planBox = me.is_pro
+    ? `<div class="plan-box is-pro"><b>Boutique Pro ✓</b><p>Annonces illimitées · actif jusqu'au ${fmtDate(me.pro_until)}</p></div>`
+    : `<div class="plan-box"><b>Compte gratuit</b><p>${count} / ${limit} annonces utilisées</p><div class="meter"><i style="width:${pct}%"></i></div></div>`;
+
+  modalRoot.innerHTML = `
+    <div class="overlay" id="overlay">
+      <div class="sheet" onclick="event.stopPropagation()">
+        <div class="modal-header">
+          <h2>Mon espace</h2>
+          <button type="button" class="close-btn" id="close-dash" style="position:static">✕</button>
+        </div>
+        <div class="sheet-body">
+          <p class="desc" style="margin-top:0">Bonjour ${escapeHTML(me.name)} 👋</p>
+          ${planBox}
+          <button class="btn-block btn-gold" id="dash-pro" style="margin-top:10px">${me.is_pro ? "Prolonger Boutique Pro" : "Passer en Boutique Pro"} · ${fcfa(c.pro_price)}</button>
+
+          <h3 class="sub-title">Mes annonces</h3>
+          ${
+            mine.length
+              ? mine
+                  .map(
+                    (l) => `<div class="row-item"><div>${escapeHTML(l.title)}<small>${fcfa(l.price)}${l.is_featured ? " · ★ à la une jusqu'au " + fmtDate(l.featured_until) : ""}</small></div>
+                      <button class="mini-btn" data-boost="${l.id}">★ ${l.is_featured ? "Prolonger" : "Mettre à la une"}</button></div>`
+                  )
+                  .join("")
+              : `<p class="desc">Tu n'as pas encore d'annonce.</p>`
+          }
+
+          ${
+            payments.length
+              ? `<h3 class="sub-title">Mes demandes</h3>` +
+                payments
+                  .map(
+                    (p) => `<div class="row-item"><div>${p.type === "pro" ? "Boutique Pro" : "À la une : " + escapeHTML(p.listing_title || "")}<small>${fcfa(p.amount)} · ${fmtDate(p.created_at)}</small></div>
+                      <span class="status ${p.status}">${PAY_LABELS[p.status] || p.status}</span></div>`
+                  )
+                  .join("")
+              : ""
+          }
+
+          <button class="btn-block btn-outline" id="dash-logout">Se déconnecter</button>
+        </div>
+      </div>
+    </div>`;
+  el("overlay").onclick = closeModal;
+  el("close-dash").onclick = closeModal;
+  el("dash-pro").onclick = () => openPaymentModal({ type: "pro" });
+  el("dash-logout").onclick = () => { closeModal(); logout(); };
+  modalRoot.querySelectorAll("[data-boost]").forEach((b) => {
+    b.onclick = () => openPaymentModal({ type: "boost", listing: mine.find((l) => l.id === Number(b.dataset.boost)) });
+  });
+}
+
+// ---------- Espace admin : ouvre le site avec #admin à la fin de l'adresse ----------
+async function openAdmin() {
+  let key = sessionStorage.getItem("kiki-admin") || "";
+
+  async function load() {
+    try {
+      const data = await fetch("/api/admin/payments", { headers: { "x-admin-key": key } });
+      const body = await data.json();
+      if (!data.ok) throw new Error(body.error);
+      sessionStorage.setItem("kiki-admin", key);
+      renderList(body);
+    } catch (e) {
+      sessionStorage.removeItem("kiki-admin");
+      renderLogin(e.message);
+    }
+  }
+
+  function renderLogin(err) {
+    modalRoot.innerHTML = `
+      <div class="overlay" id="overlay"><form class="sheet" id="admin-form" onclick="event.stopPropagation()">
+        <div class="modal-header"><h2>Espace admin</h2><button type="button" class="close-btn" id="x" style="position:static">✕</button></div>
+        <div class="sheet-body">
+          <label>Clé admin</label><input id="adm-key" type="password" />
+          ${err ? `<p class="error-text">${escapeHTML(err)}</p>` : ""}
+          <button class="btn-block btn-dark">Entrer</button>
+        </div></form></div>`;
+    el("x").onclick = closeModal;
+    el("admin-form").onsubmit = (e) => { e.preventDefault(); key = el("adm-key").value; load(); };
+  }
+
+  function renderList({ payments, stats }) {
+    modalRoot.innerHTML = `
+      <div class="overlay" id="overlay"><div class="sheet" onclick="event.stopPropagation()">
+        <div class="modal-header"><h2>Paiements à valider</h2><button type="button" class="close-btn" id="x" style="position:static">✕</button></div>
+        <div class="sheet-body">
+          <div class="stat-grid">
+            <div class="stat"><b>${fcfa(stats.revenue)}</b><span>Encaissé</span></div>
+            <div class="stat"><b>${stats.approved}</b><span>Paiements validés</span></div>
+            <div class="stat"><b>${stats.users}</b><span>Vendeurs</span></div>
+            <div class="stat"><b>${stats.listings}</b><span>Annonces</span></div>
+          </div>
+          ${
+            payments.length
+              ? payments.map((p) => `<div class="row-item"><div><b>${escapeHTML(p.user_name)}</b> · ${fcfa(p.amount)}
+                  <small>${p.type === "pro" ? "Boutique Pro" : "À la une : " + escapeHTML(p.listing_title || "?")} · réf. ${escapeHTML(p.reference || "—")} · ${escapeHTML(p.user_whatsapp)}</small></div>
+                  <div><button class="mini-btn green" data-act="approve" data-id="${p.id}">Valider</button> <button class="mini-btn red" data-act="reject" data-id="${p.id}">Refuser</button></div></div>`).join("")
+              : `<p class="desc">Aucune demande en attente.</p>`
+          }
+        </div></div></div>`;
+    el("x").onclick = closeModal;
+    el("overlay").onclick = closeModal;
+    modalRoot.querySelectorAll("[data-act]").forEach((b) => {
+      b.onclick = async () => {
+        const res = await fetch(`/api/admin/payments/${b.dataset.id}/${b.dataset.act}`, { method: "POST", headers: { "x-admin-key": key } });
+        if (!res.ok) alert((await res.json()).error);
+        load();
+        loadListings();
+      };
+    });
+  }
+
+  if (key) load(); else renderLogin();
+}
+
 renderCategories();
 renderAccountArea();
+loadConfig();
 loadListings();
+refreshMe();
 
 el("deposit-btn").onclick = openNewListingModal;
+el("hero-sell").onclick = openNewListingModal;
+el("hero-pro").onclick = () => el("pricing").scrollIntoView({ behavior: "smooth" });
+el("plan-pro-btn").onclick = () => openPaymentModal({ type: "pro" });
+el("plan-boost-btn").onclick = () => {
+  if (!state.user) return openAccountModal();
+  openDashboard();
+};
+
+if (location.hash === "#admin") openAdmin();
+window.addEventListener("hashchange", () => { if (location.hash === "#admin") openAdmin(); });
 
 let searchTimeout;
 el("search-input").addEventListener("input", (e) => {
@@ -412,32 +756,3 @@ el("search-input").addEventListener("input", (e) => {
   state.query = e.target.value;
   searchTimeout = setTimeout(loadListings, 300);
 });
-
-// Présentation des offres de visibilité (les paiements réels nécessitent une intégration).
-function openPlansModal() {
-  modalRoot.innerHTML = `
-    <div class="overlay" id="overlay"><div class="sheet" onclick="event.stopPropagation()">
-      <div class="modal-header"><h2>Les offres Kiki Marché ✨</h2><button class="close-btn" id="close-plans" style="position:static">✕</button></div>
-      <div class="sheet-body"><p class="desc">Choisissez une formule pour vendre plus, gagner en visibilité et développer votre boutique.</p>
-        <div class="plan-card"><h3>🌱 Gratuit</h3><div class="plan-price">0 FCFA / mois</div><p>Publiez des annonces, ajoutez jusqu'à 5 photos par annonce, contactez les acheteurs et gérez vos annonces.</p><button class="btn-block btn-outline plan-interest" data-plan="Gratuit">Choisir la formule gratuite</button></div>
-        <div class="plan-card"><h3>🚀 Boost à la carte</h3><div class="plan-price">500 FCFA / 3 jours</div><p>Annonce mise en avant, badge Boost et meilleure visibilité. Idéal pour vendre rapidement.</p><button class="btn-block btn-outline plan-interest" data-plan="Boost 500 FCFA / 3 jours">Demander un boost</button></div>
-        <div class="plan-card featured"><h3>🌟 Kiki Plus</h3><div class="plan-price">2 500 FCFA / mois</div><p>Badge Plus, jusqu'à 5 boosts par mois, vitrine vendeur, statistiques de vues et accès aux promotions.</p><button class="btn-block btn-dark plan-interest" data-plan="Kiki Plus 2 500 FCFA / mois">Choisir Kiki Plus</button></div>
-        <div class="plan-card"><h3>🏪 Boutique Pro</h3><div class="plan-price">5 000 FCFA / mois</div><p>Vitrine personnalisée, annonces en volume, badge Pro, 10 boosts mensuels, statistiques et outils promotionnels.</p><button class="btn-block btn-outline plan-interest" data-plan="Boutique Pro 5 000 FCFA / mois">Choisir Boutique Pro</button></div>
-        <div class="plan-card"><h3>📣 Publicité partenaire</h3><div class="plan-price">Tarif sur devis</div><p>Espaces publicitaires pour commerçants, marques et partenaires locaux.</p><button class="btn-block btn-outline plan-interest" data-plan="Publicité partenaire">Demander les tarifs</button></div>
-        <div class="plan-card"><h3>🎁 Parrainage</h3><div class="plan-price">Récompenses à définir</div><p>Invitez des amis et commerçants. Des récompenses pourront être proposées lorsque le programme sera activé.</p></div>
-        <p class="desc"><strong>À savoir :</strong> ces tarifs sont des propositions. Les boutons de choix enregistrent uniquement votre intérêt et n'effectuent aucun paiement. Le paiement Mobile Money et l'activation automatique des avantages doivent encore être intégrés.</p>
-        <button class="btn-block btn-dark" id="plans-close-bottom">Fermer</button>
-      </div></div></div>`;
-  el("overlay").onclick = closeModal;
-  el("close-plans").onclick = closeModal;
-  el("plans-close-bottom").onclick = closeModal;
-  modalRoot.querySelectorAll(".plan-interest").forEach(btn => btn.onclick = () => {
-    const plan = btn.dataset.plan;
-    const info = modalRoot.querySelector(".desc:last-of-type");
-    info.innerHTML = `<strong>Votre choix : ${escapeHTML(plan)}.</strong> La demande n'est pas envoyée automatiquement. Contactez l'administrateur de Kiki Marché pour confirmer cette formule et les modalités de paiement.`;
-    btn.textContent = "Choix affiché";
-  });
-}
-
-el("banner-deposit").onclick = openNewListingModal;
-el("plans-btn").onclick = openPlansModal;
