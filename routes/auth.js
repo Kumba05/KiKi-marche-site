@@ -3,6 +3,7 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const db = require("../db");
 const config = require("../config");
+const crypto = require("crypto");
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || "change-moi-en-production";
@@ -97,6 +98,48 @@ router.post("/login", async (req, res) => {
   }
 });
 
+function hashCode(code) {
+  return crypto.createHash("sha256").update(String(code)).digest("hex");
+}
+
+// Réinitialisation : le vendeur entre le code reçu par WhatsApp (généré par l'admin)
+router.post("/reset", async (req, res) => {
+  try {
+    const password = String(req.body.password || "");
+    const code = String(req.body.code || "").trim();
+    if (!req.body.whatsapp || !code || !password) {
+      return res.status(400).json({ error: "Numéro, code et nouveau mot de passe requis." });
+    }
+    if (password.length < 6) {
+      return res.status(400).json({ error: "Le mot de passe doit faire au moins 6 caractères." });
+    }
+
+    const user = await db.get("SELECT * FROM users WHERE whatsapp IN (?, ?)", [
+      normalizePhone(req.body.whatsapp),
+      rawDigits(req.body.whatsapp),
+    ]);
+    const bad = { error: "Code invalide ou expiré. Demande un nouveau code." };
+    if (!user) return res.status(400).json(bad);
+
+    const reset = await db.get("SELECT * FROM password_resets WHERE user_id = ?", [user.id]);
+    if (!reset || Number(reset.expires_at) < Date.now() || Number(reset.attempts) >= 5) {
+      return res.status(400).json(bad);
+    }
+    if (hashCode(code) !== reset.code_hash) {
+      await db.run("UPDATE password_resets SET attempts = attempts + 1 WHERE user_id = ?", [user.id]);
+      return res.status(400).json(bad);
+    }
+
+    await db.run("UPDATE users SET password_hash = ? WHERE id = ?", [bcrypt.hashSync(password, 10), user.id]);
+    await db.run("DELETE FROM password_resets WHERE user_id = ?", [user.id]);
+    const fresh = await db.get("SELECT * FROM users WHERE id = ?", [user.id]);
+    res.json({ token: makeToken(fresh), user: publicUser(fresh) });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: "Erreur serveur, réessaie dans un instant." });
+  }
+});
+
 function requireAuth(req, res, next) {
   const header = req.headers.authorization || "";
   const token = header.startsWith("Bearer ") ? header.slice(7) : null;
@@ -128,4 +171,4 @@ router.get("/me", requireAuth, async (req, res) => {
   }
 });
 
-module.exports = { router, requireAuth };
+module.exports = { router, requireAuth, normalizePhone, rawDigits, hashCode };

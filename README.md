@@ -81,6 +81,14 @@ Variables à ajouter sur Render (Environment) :
 | `ADMIN_WHATSAPP` | Ton numéro WhatsApp avec 221 |
 | `FREE_LISTING_LIMIT`, `PRO_PRICE`, `PRO_DAYS`, `BOOST_PRICE`, `BOOST_PRO_PRICE`, `BOOST_DAYS` | Optionnel : change les limites et les prix |
 
+## Mot de passe oublié
+
+Pas d'e-mail ni de SMS : le vendeur t'écrit sur WhatsApp depuis son numéro, tu ouvres `/#admin`, tu entres son numéro dans « Mot de passe oublié d'un vendeur » et tu cliques « Générer un code ». Tu lui envoies le code (valable 1 h, 5 essais maximum), et il choisit un nouveau mot de passe via « Mot de passe oublié ? » sur la page de connexion.
+
+## Sécurité
+
+Mots de passe hashés (bcrypt), requêtes SQL paramétrées, en-têtes de sécurité (helmet), blocage après trop d'essais (connexion, code, clé admin) et clé admin comparée en temps constant. Active la double vérification sur GitHub, Render et Turso.
+
 ## Photos des annonces
 
 Au dépôt d'une annonce, le vendeur peut prendre une photo (ou en choisir une sur son appareil). Elle est redimensionnée et compressée directement dans le navigateur avant l'envoi, puis stockée dans la base de données en base64 — pas de service de stockage externe à configurer. Si aucune photo n'est ajoutée, l'annonce garde la pastille de couleur comme avant.

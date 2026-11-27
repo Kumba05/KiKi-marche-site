@@ -2,7 +2,7 @@ const express = require("express");
 const crypto = require("crypto");
 const db = require("../db");
 const config = require("../config");
-const { requireAuth } = require("./auth");
+const { requireAuth, normalizePhone, rawDigits, hashCode } = require("./auth");
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -98,6 +98,28 @@ function requireAdmin(req, res, next) {
   }
   next();
 }
+
+// Génère un code à usage unique (valable 1 h) pour un vendeur qui a oublié son mot de passe
+adminRouter.post("/reset-code", requireAdmin, async (req, res) => {
+  try {
+    const user = await db.get("SELECT id, name, whatsapp FROM users WHERE whatsapp IN (?, ?)", [
+      normalizePhone(req.body.whatsapp),
+      rawDigits(req.body.whatsapp),
+    ]);
+    if (!user) return res.status(404).json({ error: "Aucun compte avec ce numéro." });
+
+    const code = String(crypto.randomInt(0, 1000000)).padStart(6, "0");
+    await db.run(
+      `INSERT INTO password_resets (user_id, code_hash, expires_at, attempts) VALUES (?, ?, ?, 0)
+       ON CONFLICT(user_id) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0`,
+      [user.id, hashCode(code), Date.now() + 60 * 60 * 1000]
+    );
+    res.json({ code, name: user.name, whatsapp: user.whatsapp });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: "Erreur serveur, réessaie dans un instant." });
+  }
+});
 
 adminRouter.get("/payments", requireAdmin, async (req, res) => {
   try {

@@ -445,6 +445,7 @@ function openAccountModal() {
             <label>Mot de passe *</label>
             <input id="a-password" type="password" placeholder="6 caractères minimum" />
 
+            ${mode === "login" ? `<button type="button" class="link-btn" id="forgot-btn">Mot de passe oublié ?</button>` : ""}
             <p class="error-text" id="account-error" hidden></p>
             <button type="submit" class="btn-block btn-dark">
               ${mode === "login" ? "Se connecter" : "Créer mon compte"}
@@ -456,6 +457,7 @@ function openAccountModal() {
 
     el("overlay").onclick = closeModal;
     el("close-account").onclick = closeModal;
+    if (mode === "login") el("forgot-btn").onclick = openResetModal;
     el("tab-login").onclick = () => { mode = "login"; render(); };
     el("tab-signup").onclick = () => { mode = "signup"; render(); };
 
@@ -487,6 +489,51 @@ function openAccountModal() {
   }
 
   render();
+}
+
+function openResetModal() {
+  const c = state.config;
+  const wa = c.admin_whatsapp
+    ? `<a class="btn-block btn-primary" target="_blank" rel="noopener noreferrer" href="https://wa.me/${c.admin_whatsapp}?text=${encodeURIComponent("Bonjour, j'ai oublié mon mot de passe Kiki Marché. Pouvez-vous me donner un code ?")}">1. Demander un code sur WhatsApp</a>`
+    : `<p class="desc">Contacte Kiki Marché pour recevoir un code.</p>`;
+  modalRoot.innerHTML = `
+    <div class="overlay" id="overlay">
+      <form class="sheet" id="reset-form" onclick="event.stopPropagation()">
+        <div class="modal-header"><h2>Mot de passe oublié</h2>
+          <button type="button" class="close-btn" id="close-reset" style="position:static">✕</button></div>
+        <div class="sheet-body">
+          <p class="desc" style="margin-top:0">Écris-nous depuis le numéro WhatsApp de ton compte : tu recevras un code valable 1 heure.</p>
+          ${wa}
+          <label>2. Ton numéro WhatsApp</label><input id="r-whatsapp" inputmode="numeric" placeholder="221771234567" />
+          <label>Code reçu</label><input id="r-code" inputmode="numeric" placeholder="6 chiffres" />
+          <label>Nouveau mot de passe</label><input id="r-password" type="password" placeholder="6 caractères minimum" />
+          <p class="error-text" id="reset-error" hidden></p>
+          <button type="submit" class="btn-block btn-dark">Changer mon mot de passe</button>
+        </div>
+      </form>
+    </div>`;
+  el("overlay").onclick = closeModal;
+  el("close-reset").onclick = closeModal;
+  el("reset-form").onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      const data = await api("/auth/reset", {
+        method: "POST",
+        body: JSON.stringify({ whatsapp: el("r-whatsapp").value, code: el("r-code").value, password: el("r-password").value }),
+      });
+      state.token = data.token;
+      state.user = data.user;
+      localStorage.setItem("kiki-token", data.token);
+      localStorage.setItem("kiki-user", JSON.stringify(data.user));
+      closeModal();
+      renderAccountArea();
+      loadListings();
+      refreshMe();
+    } catch (err) {
+      el("reset-error").textContent = err.message;
+      el("reset-error").hidden = false;
+    }
+  };
 }
 
 function logout() {
@@ -709,6 +756,12 @@ async function openAdmin() {
             <div class="stat"><b>${stats.users}</b><span>Vendeurs</span></div>
             <div class="stat"><b>${stats.listings}</b><span>Annonces</span></div>
           </div>
+          <div class="pay-box" style="margin:0 0 12px">
+            <b>Mot de passe oublié d'un vendeur</b>
+            <input id="rc-phone" inputmode="numeric" placeholder="Numéro WhatsApp du vendeur" style="margin-top:8px" />
+            <button type="button" class="mini-btn green" id="rc-btn" style="margin-top:8px">Générer un code</button>
+            <p id="rc-result" class="desc" style="margin:8px 0 0"></p>
+          </div>
           ${
             payments.length
               ? payments.map((p) => `<div class="row-item"><div><b>${escapeHTML(p.user_name)}</b> · ${fcfa(p.amount)}
@@ -719,6 +772,18 @@ async function openAdmin() {
         </div></div></div>`;
     el("x").onclick = closeModal;
     el("overlay").onclick = closeModal;
+    el("rc-btn").onclick = async () => {
+      const out = el("rc-result");
+      const res = await fetch("/api/admin/reset-code", {
+        method: "POST",
+        headers: { "x-admin-key": key, "Content-Type": "application/json" },
+        body: JSON.stringify({ whatsapp: el("rc-phone").value }),
+      });
+      const body = await res.json();
+      out.innerHTML = res.ok
+        ? `Code pour <b>${escapeHTML(body.name)}</b> : <b style="font-size:22px;letter-spacing:3px">${body.code}</b><br>Envoie-le-lui sur WhatsApp (valable 1 h). <a target="_blank" rel="noopener noreferrer" href="https://wa.me/${body.whatsapp}?text=${encodeURIComponent("Ton code Kiki Marché : " + body.code + " (valable 1 heure)")}">Ouvrir WhatsApp</a>`
+        : escapeHTML(body.error);
+    };
     modalRoot.querySelectorAll("[data-act]").forEach((b) => {
       b.onclick = async () => {
         const res = await fetch(`/api/admin/payments/${b.dataset.id}/${b.dataset.act}`, { method: "POST", headers: { "x-admin-key": key } });

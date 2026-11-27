@@ -77,6 +77,16 @@ async function init() {
     )
   `);
 
+  // Codes à usage unique pour réinitialiser un mot de passe
+  await client.execute(`
+    CREATE TABLE IF NOT EXISTS password_resets (
+      user_id INTEGER PRIMARY KEY,
+      code_hash TEXT NOT NULL,
+      expires_at INTEGER NOT NULL,
+      attempts INTEGER NOT NULL DEFAULT 0
+    )
+  `);
+
   await addColumnIfMissing("listings", "photo", "TEXT");
   await addColumnIfMissing("listings", "featured_until", "INTEGER NOT NULL DEFAULT 0");
   await addColumnIfMissing("users", "pro_until", "INTEGER NOT NULL DEFAULT 0");

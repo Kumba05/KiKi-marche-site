@@ -463,3 +463,5 @@ input:focus, select:focus, textarea:focus { border-color: var(--rose); }
   .plan-pro { transform: none; }
   .btn-ghost { max-width: 120px; }
 }
+
+.link-btn { background: none; border: 0; color: var(--rose-deep); font-weight: 600; font-size: 13px; text-decoration: underline; padding: 10px 0 0; }
